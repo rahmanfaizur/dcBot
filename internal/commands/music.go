@@ -113,8 +113,21 @@ func MusicCommands(svc *music.Service, panel *PlayerPanel) []Command {
 			},
 			Handler: clearHandler(svc),
 		},
+		{
+			Definition: &discordgo.ApplicationCommand{
+				Name:        "move",
+				Description: "Move a queued track to a new position (1-based).",
+				Options: []*discordgo.ApplicationCommandOption{
+					{Type: discordgo.ApplicationCommandOptionInteger, Name: "from", Description: "Current position in upcoming queue", Required: true, MinValue: floatPtr(1)},
+					{Type: discordgo.ApplicationCommandOptionInteger, Name: "to", Description: "New position in upcoming queue", Required: true, MinValue: floatPtr(1)},
+				},
+			},
+			Handler: moveHandler(svc),
+		},
 	}
 }
+
+func floatPtr(v float64) *float64 { return &v }
 
 func joinHandler(svc *music.Service) Handler {
 	return func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
@@ -211,7 +224,7 @@ func skipHandler(svc *music.Service) Handler {
 			return respondEphemeral(s, i, music.FriendlyControlError(err))
 		}
 		if !ok {
-			return respondChannelEmbed(s, i, statusEmbed("Skipped", "Queue is empty.", colorQueued))
+			return respondChannelEmbed(s, i, statusEmbed("Skipped", "Nothing left in the queue.", colorQueued))
 		}
 		return respondEphemeral(s, i, "Skipped to the next track.")
 	}
@@ -290,6 +303,34 @@ func clearHandler(svc *music.Service) Handler {
 		}
 		return respondChannelEmbed(s, i, statusEmbed("Cleared", "Queue emptied and playback stopped.", colorIdle))
 	}
+}
+
+func moveHandler(svc *music.Service) Handler {
+	return func(_ context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
+		from := optionInt(i, "from")
+		to := optionInt(i, "to")
+		if from < 1 || to < 1 {
+			return respondEphemeral(s, i, "Positions start at 1.")
+		}
+		item, ok := svc.MoveQueueItem(i.GuildID, from, to)
+		if !ok {
+			return respondEphemeral(s, i, "Could not move that track — check the positions.")
+		}
+		title := item.Title
+		if title == "" {
+			title = "track"
+		}
+		return respondChannelEmbed(s, i, statusEmbed("Moved", fmt.Sprintf("Moved **%s** from #%d → #%d.", title, from, to), colorQueued))
+	}
+}
+
+func optionInt(i *discordgo.InteractionCreate, name string) int {
+	for _, opt := range i.ApplicationCommandData().Options {
+		if opt.Name == name {
+			return int(opt.IntValue())
+		}
+	}
+	return 0
 }
 
 func playAutocomplete(svc *music.Service) AutocompleteHandler {

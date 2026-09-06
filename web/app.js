@@ -35,7 +35,7 @@
   const artistEl = document.querySelector(".player-artist");
   const footerEl = document.querySelector(".player-footer");
   const albumArt = document.querySelector(".album-art");
-  const sectionHint = document.querySelector("#demo .section-head p");
+  const sectionHint = document.getElementById("live-hint");
   const roomsList = document.getElementById("rooms-list");
 
   if (!player || !fill || !dot || !currentEl || !label || !toggle) return;

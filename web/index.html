@@ -6,7 +6,7 @@
     <title>FR Music — chill Discord music</title>
     <meta
       name="description"
-      content="FR Music is a serene Discord music bot. Play YouTube, Spotify, and playlists in voice — with queue, vote skip, and fun facts."
+      content="FR Music is a serene Discord music bot. Play YouTube & Spotify in voice, AI vibes with play buttons, trivia, and live now-playing."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,7 +17,9 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <div class="atmosphere" aria-hidden="true"></div>
+    <div class="atmosphere" aria-hidden="true">
+      <div class="grain"></div>
+    </div>
 
     <header class="topbar">
       <a class="brand" href="#top" aria-label="FR Music home">
@@ -25,9 +27,9 @@
         <span class="brand-name">FR Music</span>
       </a>
       <nav class="topnav">
+        <a href="#live">Live</a>
         <a href="#commands">Commands</a>
-        <a href="#demo">Player</a>
-        <a href="#rooms">Live</a>
+        <a href="#rooms">Rooms</a>
         <a class="nav-invite" id="invite-nav" href="#invite">Invite</a>
       </nav>
     </header>
@@ -42,7 +44,7 @@
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" id="invite-hero" href="#invite">Invite to Discord</a>
-            <a class="btn btn-ghost" href="#commands">See commands</a>
+            <a class="btn btn-ghost" href="#live">See it live</a>
           </div>
         </div>
         <div class="hero-visual" aria-hidden="true">
@@ -62,68 +64,19 @@
         </div>
       </section>
 
-      <section class="commands" id="commands">
+      <section class="live-stage" id="live">
         <div class="section-head">
-          <h2>Commands</h2>
-          <p>Everything you need in voice — calm, simple, one slash away.</p>
+          <h2>Now on the deck</h2>
+          <p id="live-hint">Live from your Discord server when FR is playing.</p>
         </div>
-        <ul class="command-list">
-          <li>
-            <code>/play</code>
-            <span>Search, YouTube, Spotify, or a whole playlist.</span>
-          </li>
-          <li>
-            <code>/nowplaying</code>
-            <span>Bring the player panel back to the bottom of chat.</span>
-          </li>
-          <li>
-            <code>/queue</code>
-            <span>See what’s next. Remove tracks or bump one to play next.</span>
-          </li>
-          <li>
-            <code>/skip</code>
-            <span>Skip now — or let the room Vote Skip together.</span>
-          </li>
-          <li>
-            <code>/pause</code> <code>/resume</code>
-            <span>Take a breath. Continue when you’re ready.</span>
-          </li>
-          <li>
-            <code>/shuffle</code> <code>/loop</code> <code>/clear</code>
-            <span>Mix the queue, repeat a track or the whole list, or wipe it.</span>
-          </li>
-          <li>
-            <code>/ask</code> <code>/vibe</code>
-            <span>Chat with FR — music picks come with play buttons.</span>
-          </li>
-          <li>
-            <code>/help</code>
-            <span>Full command list with examples.</span>
-          </li>
-          <li>
-            <code>Fun Fact</code>
-            <span>A little trivia about the song that’s playing.</span>
-          </li>
-        </ul>
-      </section>
-
-      <section class="demo" id="demo">
-        <div class="section-head">
-          <h2>How it feels</h2>
-          <p>Live from your Discord server when the bot is playing.</p>
-        </div>
-
-        <article class="player-card" id="demo-player">
-          <div class="player-accent"></div>
-          <div class="player-body">
+        <div class="live-layout">
+          <article class="player-stage" id="demo-player">
             <p class="player-label" id="demo-label">Now playing</p>
             <h3 class="player-title">Not Cute Anymore</h3>
             <p class="player-artist">ILLIT</p>
-
             <div class="album" aria-hidden="true">
               <div class="album-art"></div>
             </div>
-
             <div class="progress" aria-hidden="true">
               <div class="progress-track">
                 <div class="progress-fill" id="demo-fill"></div>
@@ -134,28 +87,67 @@
                 <span>3:33</span>
               </div>
             </div>
-
-            <p class="player-footer">Requested by Kaju · 3 in queue</p>
-
-            <div class="player-actions" aria-hidden="true">
+            <p class="player-footer">Requested by Kaju · Live</p>
+            <div class="player-actions">
               <button type="button" class="chip chip-primary" id="demo-toggle">Pause</button>
-              <span class="chip">Skip</span>
-              <span class="chip">Queue</span>
-              <span class="chip chip-danger">Stop</span>
             </div>
-            <div class="player-links" aria-hidden="true">
-              <span class="chip chip-link">YouTube</span>
-              <span class="chip chip-link">Spotify</span>
-              <span class="chip chip-link">Fun Fact</span>
-            </div>
-          </div>
-        </article>
+          </article>
+          <aside class="live-aside">
+            <h3>In the room</h3>
+            <p>
+              Queue, vote skip, AI play buttons, trivia — all from slash commands.
+              Open Discord, join voice, type <code>/play</code>.
+            </p>
+            <a class="btn btn-ghost" href="#commands">Browse commands</a>
+          </aside>
+        </div>
+      </section>
+
+      <section class="commands" id="commands">
+        <div class="section-head">
+          <h2>Commands</h2>
+          <p>Calm controls — one slash away. Also try <code>/help</code> in Discord.</p>
+        </div>
+        <ul class="command-grid">
+          <li>
+            <code>/play</code>
+            <span>Search, YouTube, Spotify, or a whole playlist.</span>
+          </li>
+          <li>
+            <code>/queue</code> <code>/move</code>
+            <span>Edit the lineup — remove, boost, reorder.</span>
+          </li>
+          <li>
+            <code>/playlist</code>
+            <span>Save and reload named queues for the server.</span>
+          </li>
+          <li>
+            <code>/shuffle</code> <code>/loop</code> <code>/clear</code>
+            <span>Mix, repeat track or queue, or wipe it.</span>
+          </li>
+          <li>
+            <code>/ask</code> <code>/vibe</code> <code>/forget</code>
+            <span>AI chat with memory + play buttons; forget clears history.</span>
+          </li>
+          <li>
+            <code>/trivia</code> <code>/guess</code>
+            <span>Room games — no voice interrupt.</span>
+          </li>
+          <li>
+            <code>/nowplaying</code>
+            <span>Bring the player panel back.</span>
+          </li>
+          <li>
+            <code>/help</code>
+            <span>Full list with examples.</span>
+          </li>
+        </ul>
       </section>
 
       <section class="rooms" id="rooms">
         <div class="section-head">
           <h2>Rooms playing now</h2>
-          <p>Servers where FR Music is live — refreshed from the always-on VM.</p>
+          <p>Servers where FR Music is live — from the always-on VM.</p>
         </div>
         <ul class="rooms-list" id="rooms-list">
           <li class="rooms-empty">Listening for a room…</li>
@@ -164,13 +156,13 @@
 
       <section class="invite" id="invite">
         <div class="invite-panel">
-          <h2>Bring FR Music to your server</h2>
+          <h2>Bring FR Music home</h2>
           <p>
             Join a voice channel, type <code>/play</code>, and let the room settle into a playlist.
           </p>
           <a class="btn btn-primary" id="invite-main" href="#">Invite FR Music</a>
           <p class="invite-note" id="invite-note">
-            Paste your Discord invite URL into <code>web/config.js</code> before going live.
+            Invite URL lives in <code>web/config.js</code>.
           </p>
         </div>
       </section>

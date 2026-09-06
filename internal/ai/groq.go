@@ -73,6 +73,11 @@ func (c *Client) Allow(userID string) (ok bool, wait time.Duration) {
 
 // Chat sends a system + user message and returns the assistant reply.
 func (c *Client) Chat(ctx context.Context, system, user string) (string, error) {
+	return c.ChatMessages(ctx, system, nil, user)
+}
+
+// ChatMessages sends system + optional history + the latest user message.
+func (c *Client) ChatMessages(ctx context.Context, system string, history []ChatMessage, user string) (string, error) {
 	if !c.Enabled() {
 		return "", fmt.Errorf("AI is not configured")
 	}
@@ -82,12 +87,26 @@ func (c *Client) Chat(ctx context.Context, system, user string) (string, error) 
 		return "", fmt.Errorf("empty prompt")
 	}
 
+	messages := make([]map[string]string, 0, len(history)+2)
+	if system != "" {
+		messages = append(messages, map[string]string{"role": "system", "content": system})
+	}
+	for _, msg := range history {
+		role := strings.TrimSpace(msg.Role)
+		content := strings.TrimSpace(msg.Content)
+		if role == "" || content == "" {
+			continue
+		}
+		if role != "user" && role != "assistant" && role != "system" {
+			role = "user"
+		}
+		messages = append(messages, map[string]string{"role": role, "content": content})
+	}
+	messages = append(messages, map[string]string{"role": "user", "content": user})
+
 	body := map[string]any{
-		"model": c.model,
-		"messages": []map[string]string{
-			{"role": "system", "content": system},
-			{"role": "user", "content": user},
-		},
+		"model":       c.model,
+		"messages":    messages,
 		"temperature": 0.7,
 		"max_tokens":  maxTokens,
 	}
@@ -211,6 +230,11 @@ func parseReplyJSON(raw string) (Reply, error) {
 		return Reply{}, err
 	}
 	return reply, nil
+}
+
+// ParseReplyJSON extracts a Suggest-style reply from model text.
+func ParseReplyJSON(raw string) (Reply, error) {
+	return parseReplyJSON(raw)
 }
 
 // PolishFact turns a Wikipedia/raw fact into a short Discord-friendly line.

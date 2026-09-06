@@ -394,18 +394,32 @@ func (s *Service) Skip(ctx context.Context, guildID string) (QueueItem, bool, er
 	player := s.linkdave.Player(guildID)
 	queue := s.queue(guildID)
 
+	now, upcoming := queue.Snapshot()
+	playing := player.State() == linkdave.PlayerStatePlaying || player.State() == linkdave.PlayerStatePaused
+	if now == nil && len(upcoming) == 0 && !playing {
+		return QueueItem{}, false, fmt.Errorf("nothing is playing")
+	}
+
+	// Leaving loop-track mode for an explicit skip so we advance the queue.
+	if queue.Loop() == LoopTrack {
+		queue.SetLoop(LoopOff)
+	}
+
 	next, ok := queue.Skip()
 	if !ok {
-		if err := player.Stop(ctx); err != nil {
-			return QueueItem{}, false, err
-		}
+		_ = player.Stop(ctx)
 		queue.Clear()
 		s.clearPlaybackClock(guildID)
+		s.clearVoteSkip(guildID)
 		s.emitPlayback(guildID, false)
 		return QueueItem{}, false, nil
 	}
 
 	if err := player.Play(ctx, next.StreamURL, next.RequesterID); err != nil {
+		s.logger.Warn("skip play next failed", "guild_id", guildID, "error", err)
+		queue.Clear()
+		s.clearPlaybackClock(guildID)
+		s.emitPlayback(guildID, false)
 		return QueueItem{}, false, err
 	}
 	s.markPlaybackStart(guildID)

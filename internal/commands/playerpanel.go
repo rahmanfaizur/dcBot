@@ -100,7 +100,7 @@ func (p *PlayerPanel) HandleComponent(ctx context.Context, s *discordgo.Session,
 		defer cancel()
 		track := queueItemToTrack(*state.Now)
 		return editDeferredEmbed(s, i, songFactEmbed(factCtx, track, state.Now.RequesterName, p.ai))
-	case "qremove", "qboost":
+	case "qremove", "qboost", "qup", "qdown":
 		return p.handleQueueEdit(ctx, s, i, action)
 	case "voteskip":
 		state := p.svc.PlaybackState(i.GuildID)
@@ -373,6 +373,18 @@ func (p *PlayerPanel) handleQueueEdit(ctx context.Context, s *discordgo.Session,
 			return respondEphemeral(s, i, "That queue position is gone.")
 		}
 		status = fmt.Sprintf("**%s** will play next.", cleanDisplayTitle(moved.Title))
+	case "qup":
+		moved, ok := p.svc.MoveQueueItem(i.GuildID, index, index-1)
+		if !ok {
+			return respondEphemeral(s, i, "Can't move that track up.")
+		}
+		status = fmt.Sprintf("Moved **%s** up.", cleanDisplayTitle(moved.Title))
+	case "qdown":
+		moved, ok := p.svc.MoveQueueItem(i.GuildID, index, index+1)
+		if !ok {
+			return respondEphemeral(s, i, "Can't move that track down.")
+		}
+		status = fmt.Sprintf("Moved **%s** down.", cleanDisplayTitle(moved.Title))
 	default:
 		return respondEphemeral(s, i, "Unknown queue action.")
 	}

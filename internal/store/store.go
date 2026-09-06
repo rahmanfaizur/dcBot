@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	databaseName   = "frmusic"
-	guildCollName  = "guild_playback"
+	databaseName      = "frmusic"
+	guildCollName     = "guild_playback"
+	playlistCollName  = "guild_playlists"
 )
 
 // Track is a public-facing track snapshot for the website/API.
@@ -40,8 +41,9 @@ type GuildPlayback struct {
 
 // Store persists per-guild playback snapshots.
 type Store struct {
-	client *mongo.Client
-	coll   *mongo.Collection
+	client     *mongo.Client
+	coll       *mongo.Collection
+	playlists  *mongo.Collection
 }
 
 // Connect opens MongoDB using the Atlas URI.
@@ -62,9 +64,11 @@ func Connect(ctx context.Context, uri string) (*Store, error) {
 		return nil, fmt.Errorf("pinging mongodb: %w", err)
 	}
 
+	db := client.Database(databaseName)
 	return &Store{
-		client: client,
-		coll:   client.Database(databaseName).Collection(guildCollName),
+		client:    client,
+		coll:      db.Collection(guildCollName),
+		playlists: db.Collection(playlistCollName),
 	}, nil
 }
 

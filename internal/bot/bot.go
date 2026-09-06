@@ -109,19 +109,44 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		if aiClient != nil {
 			logger.Info("groq AI enabled")
 		}
+		mem := ai.NewMemory()
 		panel := commands.NewPlayerPanel(logger, b.music, aiClient)
-		registry.SetComponentHandler(panel.HandleComponent)
+		gameHub := commands.NewGameHub(aiClient, b.music)
+		registry.SetComponentHandler(func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
+			if handled, err := gameHub.HandleComponent(ctx, s, i); handled {
+				return err
+			}
+			return panel.HandleComponent(ctx, s, i)
+		})
 		for _, cmd := range commands.MusicCommands(b.music, panel) {
 			registry.Register(cmd)
 		}
-		for _, cmd := range commands.AICommands(aiClient, b.music, panel) {
+		for _, cmd := range commands.PlaylistCommands(b.music, b.store) {
+			registry.Register(cmd)
+		}
+		for _, cmd := range commands.AICommands(aiClient, b.music, panel, mem) {
+			registry.Register(cmd)
+		}
+		for _, cmd := range commands.GameCommands(aiClient, b.music, gameHub) {
 			registry.Register(cmd)
 		}
 	} else {
 		logger.Warn("music disabled: set LINKDAVE_URL and LINKDAVE_PASSWORD to enable voice commands")
 		if aiClient := ai.New(cfg.GroqAPIKey, cfg.GroqModel); aiClient != nil {
 			logger.Info("groq AI enabled")
-			for _, cmd := range commands.AICommands(aiClient, nil, nil) {
+			mem := ai.NewMemory()
+			hub := commands.NewGameHub(aiClient, nil)
+			registry.SetComponentHandler(func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
+				handled, err := hub.HandleComponent(ctx, s, i)
+				if handled {
+					return err
+				}
+				return nil
+			})
+			for _, cmd := range commands.AICommands(aiClient, nil, nil, mem) {
+				registry.Register(cmd)
+			}
+			for _, cmd := range commands.GameCommands(aiClient, nil, hub) {
 				registry.Register(cmd)
 			}
 		}

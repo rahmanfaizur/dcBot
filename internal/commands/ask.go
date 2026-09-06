@@ -13,9 +13,12 @@ import (
 )
 
 // AICommands returns slash commands powered by Groq (when configured).
-func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel) []Command {
+func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel, mem *ai.Memory) []Command {
 	if client == nil || !client.Enabled() {
 		return nil
+	}
+	if mem == nil {
+		mem = ai.NewMemory()
 	}
 	var store *SuggestStore
 	if panel != nil {
@@ -27,7 +30,7 @@ func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel) []Com
 		{
 			Definition: &discordgo.ApplicationCommand{
 				Name:        "ask",
-				Description: "Ask FR anything — music picks come with play buttons.",
+				Description: "Ask FR anything — remembers your chat; music picks get play buttons.",
 				Options: []*discordgo.ApplicationCommandOption{
 					{
 						Type:        discordgo.ApplicationCommandOptionString,
@@ -37,7 +40,7 @@ func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel) []Com
 					},
 				},
 			},
-			Handler: askHandler(client, store),
+			Handler: askHandler(client, store, mem),
 		},
 		{
 			Definition: &discordgo.ApplicationCommand{
@@ -52,18 +55,26 @@ func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel) []Com
 					},
 				},
 			},
-			Handler: vibeHandler(client, svc, store),
+			Handler: vibeHandler(client, svc, store, mem),
+		},
+		{
+			Definition: &discordgo.ApplicationCommand{
+				Name:        "forget",
+				Description: "Clear FR's memory of your /ask and /vibe chat history.",
+			},
+			Handler: forgetHandler(mem),
 		},
 	}
 }
 
-func askHandler(client *ai.Client, store *SuggestStore) Handler {
+func askHandler(client *ai.Client, store *SuggestStore, mem *ai.Memory) Handler {
 	return func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
 		prompt := strings.TrimSpace(optionString(i, "prompt"))
 		if prompt == "" {
 			return respondEphemeral(s, i, "Give me something to answer.")
 		}
-		if ok, wait := client.Allow(requesterID(i)); !ok {
+		uid := requesterID(i)
+		if ok, wait := client.Allow(uid); !ok {
 			return respondEphemeral(s, i, fmt.Sprintf("Easy — try again in %s.", wait))
 		}
 		if err := deferChannel(s, i); err != nil {
@@ -71,22 +82,31 @@ func askHandler(client *ai.Client, store *SuggestStore) Handler {
 		}
 		aiCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
-		reply, err := client.Suggest(aiCtx, askSuggestSystem(), prompt)
+
+		history := mem.History(uid)
+		raw, err := client.ChatMessages(aiCtx, askSuggestSystem(), history, prompt)
 		if err != nil {
 			slog.Warn("groq ask failed", "error", err)
 			return editDeferredEphemeral(s, i, "AI is taking a nap — try again in a moment.")
 		}
+		reply, perr := parseSuggestReply(raw)
+		if perr != nil {
+			reply = ai.Reply{Message: raw}
+		}
+		mem.Append(uid, "user", prompt)
+		mem.Append(uid, "assistant", reply.Message)
 		return respondAIReply(s, i, "ASK", reply, store)
 	}
 }
 
-func vibeHandler(client *ai.Client, svc *music.Service, store *SuggestStore) Handler {
+func vibeHandler(client *ai.Client, svc *music.Service, store *SuggestStore, mem *ai.Memory) Handler {
 	return func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
 		prompt := strings.TrimSpace(optionString(i, "prompt"))
 		if prompt == "" {
 			prompt = "Give a short vibe check on what's playing (or the queue). Suggest what to play next."
 		}
-		if ok, wait := client.Allow(requesterID(i)); !ok {
+		uid := requesterID(i)
+		if ok, wait := client.Allow(uid); !ok {
 			return respondEphemeral(s, i, fmt.Sprintf("Easy — try again in %s.", wait))
 		}
 		if err := deferChannel(s, i); err != nil {
@@ -125,13 +145,59 @@ func vibeHandler(client *ai.Client, svc *music.Service, store *SuggestStore) Han
 
 		aiCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
-		reply, err := client.Suggest(aiCtx, vibeSuggestSystem(), user)
+		history := mem.History(uid)
+		raw, err := client.ChatMessages(aiCtx, vibeSuggestSystem(), history, user)
 		if err != nil {
 			slog.Warn("groq vibe failed", "error", err)
 			return editDeferredEphemeral(s, i, "Couldn't vibe right now — try again shortly.")
 		}
+		reply, perr := parseSuggestReply(raw)
+		if perr != nil {
+			reply = ai.Reply{Message: raw}
+		}
+		mem.Append(uid, "user", prompt)
+		mem.Append(uid, "assistant", reply.Message)
 		return respondAIReply(s, i, "VIBE", reply, store)
 	}
+}
+
+func forgetHandler(mem *ai.Memory) Handler {
+	return func(_ context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
+		mem.Clear(requesterID(i))
+		return respondEphemeral(s, i, "Forgot our chat history. Next `/ask` starts fresh.")
+	}
+}
+
+func parseSuggestReply(raw string) (ai.Reply, error) {
+	// reuse ai package parser via Suggest's public types — local unwrap
+	reply, err := ai.ParseReplyJSON(raw)
+	if err != nil {
+		return ai.Reply{}, err
+	}
+	if reply.Message == "" {
+		reply.Message = strings.TrimSpace(raw)
+	}
+	cleaned := make([]ai.TrackPick, 0, len(reply.Tracks))
+	for _, t := range reply.Tracks {
+		t.Title = strings.TrimSpace(t.Title)
+		t.Artist = strings.TrimSpace(t.Artist)
+		t.Query = strings.TrimSpace(t.Query)
+		if t.Query == "" {
+			t.Query = strings.TrimSpace(t.Artist + " " + t.Title)
+		}
+		if t.Title == "" && t.Query == "" {
+			continue
+		}
+		if t.Title == "" {
+			t.Title = t.Query
+		}
+		cleaned = append(cleaned, t)
+		if len(cleaned) >= 5 {
+			break
+		}
+	}
+	reply.Tracks = cleaned
+	return reply, nil
 }
 
 func aiEmbed(title, body string) *discordgo.MessageEmbed {

@@ -26,18 +26,24 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 				Name: "Music",
 				Value: "`/play query:` `chill kpop` — search, YouTube/Spotify, playlist\n" +
 					"`/nowplaying` — player panel\n" +
-					"`/queue` — upcoming; remove / play-next menus\n" +
+					"`/queue` — remove / play-next / move up / move down\n" +
+					"`/move from:2 to:5` — reorder upcoming\n" +
 					"`/skip` · `/pause` · `/resume`\n" +
-					"`/shuffle` — mix upcoming\n" +
-					"`/loop mode:` `track` | `queue` | `off`\n" +
-					"`/clear` — stop + empty queue\n" +
+					"`/shuffle` · `/loop` · `/clear`\n" +
+					"`/playlist save|load|list|delete` — named server queues\n" +
 					"`/join` · `/leave`",
 			},
 			{
 				Name: "AI",
-				Value: "`/ask prompt:` `play chill kpop songs` — chat; picks get **play buttons**\n" +
-					"`/vibe prompt:` `what next?` — vibe check + optional buttons\n" +
-					"Join voice, then tap ▶ under the reply to play.",
+				Value: "`/ask prompt:` — chat with **memory** + play buttons for picks\n" +
+					"`/vibe prompt:` — vibe check / recs + buttons\n" +
+					"`/forget` — clear your chat memory\n" +
+					"Join voice, then tap ▶ under a reply to play.",
+			},
+			{
+				Name: "Games",
+				Value: "`/trivia topic:` `kpop` — multiple choice (no voice interrupt)\n" +
+					"`/guess topic:` `indie` — text riddle + Hint / Reveal",
 			},
 			{
 				Name:  "Other",

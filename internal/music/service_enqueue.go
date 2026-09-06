@@ -131,3 +131,17 @@ func (s *Service) MoveQueueToFront(guildID string, index int) (QueueItem, bool) 
 	}
 	return moved, ok
 }
+
+// MoveQueueItem moves a 1-based upcoming entry to a new 1-based position.
+func (s *Service) MoveQueueItem(guildID string, from, to int) (QueueItem, bool) {
+	moved, ok := s.queue(guildID).MoveUpcoming(from, to)
+	if ok {
+		s.emitPlayback(guildID, true)
+	}
+	return moved, ok
+}
+
+// EnqueueResolvedItems appends already-resolved queue items (saved playlists).
+func (s *Service) EnqueueResolvedItems(ctx context.Context, guildID string, items []QueueItem) (bool, error) {
+	return s.enqueueItems(ctx, guildID, items)
+}

@@ -43,9 +43,9 @@ func queueManageEmbed(snapshot music.QueueSnapshot) *discordgo.MessageEmbed {
 	}
 
 	remaining := len(snapshot.Upcoming) - queueManageLimit
-	extra := "Use the menus below to remove tracks or bump one to play next."
+	extra := "Menus: remove · play next · move up · move down."
 	if remaining > 0 {
-		extra = fmt.Sprintf("+%d more · use menus below for the first %d", remaining, queueManageLimit)
+		extra = fmt.Sprintf("+%d more · menus cover the first %d", remaining, queueManageLimit)
 	} else if len(snapshot.Upcoming) == 0 {
 		extra = ""
 	}
@@ -62,8 +62,7 @@ func queueManageComponents(guildID string, upcoming []music.QueueItem) []discord
 		limit = queueManageLimit
 	}
 
-	removeOptions := make([]discordgo.SelectMenuOption, 0, limit)
-	boostOptions := make([]discordgo.SelectMenuOption, 0, limit)
+	options := make([]discordgo.SelectMenuOption, 0, limit)
 	for i := 0; i < limit; i++ {
 		item := upcoming[i]
 		title := cleanDisplayTitle(item.Title)
@@ -72,32 +71,47 @@ func queueManageComponents(guildID string, upcoming []music.QueueItem) []discord
 		}
 		label := truncateRunes(fmt.Sprintf("#%d %s", i+1, title), 100)
 		value := strconv.Itoa(i + 1)
-		removeOptions = append(removeOptions, discordgo.SelectMenuOption{
-			Label: label,
-			Value: value,
-		})
-		boostOptions = append(boostOptions, discordgo.SelectMenuOption{
+		options = append(options, discordgo.SelectMenuOption{
 			Label: label,
 			Value: value,
 		})
 	}
 
-	return []discordgo.MessageComponent{
+	rows := []discordgo.MessageComponent{
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.SelectMenu{
 				CustomID:    "music:qremove:" + guildID,
 				Placeholder: "Remove from queue…",
-				Options:     removeOptions,
+				Options:     options,
 			},
 		}},
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.SelectMenu{
 				CustomID:    "music:qboost:" + guildID,
 				Placeholder: "Play next…",
-				Options:     boostOptions,
+				Options:     options,
 			},
 		}},
 	}
+	if len(upcoming) >= 2 {
+		rows = append(rows,
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+				discordgo.SelectMenu{
+					CustomID:    "music:qup:" + guildID,
+					Placeholder: "Move up…",
+					Options:     options,
+				},
+			}},
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+				discordgo.SelectMenu{
+					CustomID:    "music:qdown:" + guildID,
+					Placeholder: "Move down…",
+					Options:     options,
+				},
+			}},
+		)
+	}
+	return rows
 }
 
 func respondQueueManage(s *discordgo.Session, i *discordgo.InteractionCreate, svc *music.Service) error {

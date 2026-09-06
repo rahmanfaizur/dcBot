@@ -160,6 +160,46 @@ func (q *Queue) MoveUpcomingToFront(index int) (QueueItem, bool) {
 	return item, true
 }
 
+// MoveUpcoming relocates a 1-based upcoming index to a new 1-based position.
+func (q *Queue) MoveUpcoming(from, to int) (QueueItem, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	n := len(q.items)
+	if from < 1 || from > n || to < 1 || to > n {
+		return QueueItem{}, false
+	}
+	if from == to {
+		return q.items[from-1], true
+	}
+	item := q.items[from-1]
+	q.items = append(q.items[:from-1], q.items[from:]...)
+	if to > from {
+		to--
+	}
+	idx := to - 1
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(q.items) {
+		q.items = append(q.items, item)
+	} else {
+		q.items = append(q.items[:idx], append([]QueueItem{item}, q.items[idx:]...)...)
+	}
+	return item, true
+}
+
+// MoveUpcomingBy swaps a track one step up (-1) or down (+1). from is 1-based.
+func (q *Queue) MoveUpcomingBy(from, delta int) (QueueItem, bool) {
+	return q.MoveUpcoming(from, from+delta)
+}
+
+// UpcomingCopy returns a copy of upcoming tracks.
+func (q *Queue) UpcomingCopy() []QueueItem {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return append([]QueueItem(nil), q.items...)
+}
+
 // Loop returns the current loop mode.
 func (q *Queue) Loop() LoopMode {
 	q.mu.Lock()
