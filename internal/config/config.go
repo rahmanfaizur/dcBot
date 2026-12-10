@@ -24,6 +24,11 @@ type Config struct {
 	APIAddr          string
 	GroqAPIKey       string
 	GroqModel        string
+	GeminiAPIKey     string
+	GeminiModel      string
+	TranslateModel   string
+	VoiceOnlyIDs     []string
+	ImageOnlyIDs     []string
 	LogLevel         string
 }
 
@@ -50,6 +55,11 @@ func Load() (Config, error) {
 		APIAddr:          strings.TrimSpace(os.Getenv("API_ADDR")),
 		GroqAPIKey:       strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
 		GroqModel:        strings.TrimSpace(os.Getenv("GROQ_MODEL")),
+		GeminiAPIKey:     strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
+		GeminiModel:      strings.TrimSpace(os.Getenv("GEMINI_MODEL")),
+		TranslateModel:   strings.TrimSpace(os.Getenv("TRANSLATE_MODEL")),
+		VoiceOnlyIDs:     splitIDs(os.Getenv("VOICE_ONLY_CHANNEL_IDS")),
+		ImageOnlyIDs:     splitIDs(os.Getenv("IMAGE_ONLY_CHANNEL_IDS")),
 		LogLevel:         strings.TrimSpace(os.Getenv("LOG_LEVEL")),
 	}
 
@@ -88,4 +98,15 @@ func resolveFFMPEGPath(configured string) string {
 		return path
 	}
 	return "ffmpeg"
+}
+
+// splitIDs parses a comma/space separated list of Discord IDs.
+func splitIDs(raw string) []string {
+	var out []string
+	for _, f := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
