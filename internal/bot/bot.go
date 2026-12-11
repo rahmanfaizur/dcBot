@@ -16,8 +16,10 @@ import (
 	"github.com/faizur/mybot/internal/commands"
 	"github.com/faizur/mybot/internal/config"
 	"github.com/faizur/mybot/internal/linkdave"
+	"github.com/faizur/mybot/internal/media"
 	"github.com/faizur/mybot/internal/music"
 	"github.com/faizur/mybot/internal/store"
+	"github.com/faizur/mybot/internal/translate"
 )
 
 // Bot owns the Discord session and command registry for the process.
@@ -31,6 +33,8 @@ type Bot struct {
 	music       *music.Service
 	store       *store.Store
 	api         *api.Server
+	media       *media.Guard
+	translate   *translate.Service
 }
 
 // New creates a Bot from configuration and registers built-in commands.
@@ -40,7 +44,10 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		return nil, fmt.Errorf("creating discord session: %w", err)
 	}
 
-	session.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildVoiceStates
+	// GuildMessages + MessageContent power media-only channels and "tl en" replies.
+	// Message Content is privileged: it must stay enabled in the Developer Portal.
+	session.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildVoiceStates |
+		discordgo.IntentsGuildMessages | discordgo.IntentsMessageContent
 
 	registry := commands.NewRegistry(logger)
 	registry.Register(commands.PingCommand())
@@ -156,7 +163,25 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		b.api = api.New(logger, b.store, cfg.APIAddr)
 	}
 
+	b.media = media.NewGuard(logger, cfg.VoiceOnlyIDs, cfg.ImageOnlyIDs)
+	if b.media != nil {
+		logger.Info("media-only channels enabled", "voice", len(cfg.VoiceOnlyIDs), "image", len(cfg.ImageOnlyIDs))
+	}
+	b.translate = translate.New(logger, translate.Config{
+		GroqAPIKey:   cfg.GroqAPIKey,
+		GroqModel:    cfg.TranslateModel,
+		GeminiAPIKey: cfg.GeminiAPIKey,
+		GeminiModel:  cfg.GeminiModel,
+	})
+	if b.translate != nil {
+		logger.Info("translation enabled", "providers", b.translate.ProviderNames())
+		for _, cmd := range commands.TranslateCommands(b.translate) {
+			registry.Register(cmd)
+		}
+	}
+
 	session.AddHandler(b.onInteractionCreate)
+	session.AddHandler(b.onMessageCreate)
 	session.AddHandler(b.onVoiceStateUpdate)
 	session.AddHandler(b.onVoiceServerUpdate)
 
@@ -251,6 +276,16 @@ func WaitForSignal(parent context.Context) (context.Context, context.CancelFunc)
 
 func (b *Bot) onInteractionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	b.registry.HandleInteraction(context.Background(), s, i)
+}
+
+func (b *Bot) onMessageCreate(s *discordgo.Session, m *discordgo.MessageCreate) {
+	if m == nil || m.Message == nil || m.Author == nil || m.GuildID == "" {
+		return
+	}
+	if b.media.HandleMessage(s, m) {
+		return
+	}
+	commands.HandleTranslateReply(context.Background(), b.logger, b.translate, s, m)
 }
 
 func (b *Bot) onVoiceStateUpdate(s *discordgo.Session, vs *discordgo.VoiceStateUpdate) {
