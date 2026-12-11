@@ -46,6 +46,12 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 					"`/guess topic:` `indie` — text riddle + Hint / Reveal",
 			},
 			{
+				Name: "Translate",
+				Value: "Reply to any message with `tl en` · `tl hi` · `tl korean` · `tlen` — bot replies with the translation\n" +
+					"Right-click a message → **Apps → Translate to English** (only you see it)\n" +
+					"`/tl text: lang:` — translate your own text before sending",
+			},
+			{
 				Name:  "Other",
 				Value: "`/ping` — health check\n`/help` — this message\nhttps://music.frlabs.me",
 			},
