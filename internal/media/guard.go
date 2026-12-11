@@ -27,9 +27,8 @@ const (
 )
 
 const (
-	noticeTTL        = 8 * time.Second
-	noticeCooldown   = 30 * time.Second
-	threadArchiveMin = 1440 // one day of inactivity before Discord auto-archives
+	noticeTTL      = 8 * time.Second
+	noticeCooldown = 30 * time.Second
 )
 
 // Guard enforces media-only rules for the configured channels.
@@ -134,8 +133,9 @@ func (g *Guard) HandleMessage(s *discordgo.Session, m *discordgo.MessageCreate) 
 
 func (g *Guard) startThread(s *discordgo.Session, m *discordgo.MessageCreate, kind Kind) {
 	thread, err := s.MessageThreadStartComplex(m.ChannelID, m.ID, &discordgo.ThreadStart{
-		Name:                ThreadName(kind, displayName(m.Message)),
-		AutoArchiveDuration: threadArchiveMin,
+		// No AutoArchiveDuration: Discord then uses the channel's own
+		// "Hide After Inactivity" setting, so admins can change it in Discord.
+		Name: ThreadName(kind, displayName(m.Message)),
 	})
 	if err != nil {
 		g.logger.Warn("media guard: could not create thread (check Create Public Threads)",
