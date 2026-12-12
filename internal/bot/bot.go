@@ -35,6 +35,7 @@ type Bot struct {
 	api         *api.Server
 	media       *media.Guard
 	translate   *translate.Service
+	games       *commands.GameHub
 }
 
 // New creates a Bot from configuration and registers built-in commands.
@@ -118,7 +119,8 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		}
 		mem := ai.NewMemory()
 		panel := commands.NewPlayerPanel(logger, b.music, aiClient)
-		gameHub := commands.NewGameHub(aiClient, b.music, commands.NewScoreBook(b.store))
+		gameHub := commands.NewGameHub(ai.New(cfg.GroqAPIKey, cfg.GamesModel), b.music, commands.NewScoreBook(b.store))
+		b.games = gameHub
 		registry.SetComponentHandler(func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
 			if handled, err := gameHub.HandleComponent(ctx, s, i); handled {
 				return err
@@ -134,7 +136,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		for _, cmd := range commands.AICommands(aiClient, b.music, panel, mem) {
 			registry.Register(cmd)
 		}
-		for _, cmd := range commands.GameCommands(aiClient, b.music, gameHub) {
+		for _, cmd := range commands.GameCommands(gameHub) {
 			registry.Register(cmd)
 		}
 	} else {
@@ -142,7 +144,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		if aiClient := ai.New(cfg.GroqAPIKey, cfg.GroqModel); aiClient != nil {
 			logger.Info("groq AI enabled")
 			mem := ai.NewMemory()
-			hub := commands.NewGameHub(aiClient, nil, commands.NewScoreBook(b.store))
+			hub := commands.NewGameHub(ai.New(cfg.GroqAPIKey, cfg.GamesModel), nil, commands.NewScoreBook(b.store))
 			registry.SetComponentHandler(func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
 				handled, err := hub.HandleComponent(ctx, s, i)
 				if handled {
@@ -153,7 +155,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 			for _, cmd := range commands.AICommands(aiClient, nil, nil, mem) {
 				registry.Register(cmd)
 			}
-			for _, cmd := range commands.GameCommands(aiClient, nil, hub) {
+			for _, cmd := range commands.GameCommands(hub) {
 				registry.Register(cmd)
 			}
 		}
@@ -283,6 +285,9 @@ func (b *Bot) onMessageCreate(s *discordgo.Session, m *discordgo.MessageCreate) 
 		return
 	}
 	if b.media.HandleMessage(s, m) {
+		return
+	}
+	if b.games.HandleMessage(s, m) {
 		return
 	}
 	commands.HandleTranslateReply(context.Background(), b.logger, b.translate, s, m)

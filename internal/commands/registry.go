@@ -84,7 +84,7 @@ func (r *Registry) HandleInteraction(ctx context.Context, s *discordgo.Session, 
 		r.handleCommand(ctx, s, i)
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		r.handleAutocomplete(ctx, s, i)
-	case discordgo.InteractionMessageComponent:
+	case discordgo.InteractionMessageComponent, discordgo.InteractionModalSubmit:
 		r.handleComponent(ctx, s, i)
 	}
 }

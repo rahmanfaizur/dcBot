@@ -27,6 +27,7 @@ type Config struct {
 	GeminiAPIKey     string
 	GeminiModel      string
 	TranslateModel   string
+	GamesModel       string
 	VoiceOnlyIDs     []string
 	ImageOnlyIDs     []string
 	LogLevel         string
@@ -58,6 +59,7 @@ func Load() (Config, error) {
 		GeminiAPIKey:     strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
 		GeminiModel:      strings.TrimSpace(os.Getenv("GEMINI_MODEL")),
 		TranslateModel:   strings.TrimSpace(os.Getenv("TRANSLATE_MODEL")),
+		GamesModel:       strings.TrimSpace(os.Getenv("GAMES_MODEL")),
 		VoiceOnlyIDs:     splitIDs(os.Getenv("VOICE_ONLY_CHANNEL_IDS")),
 		ImageOnlyIDs:     splitIDs(os.Getenv("IMAGE_ONLY_CHANNEL_IDS")),
 		LogLevel:         strings.TrimSpace(os.Getenv("LOG_LEVEL")),
@@ -72,6 +74,11 @@ func Load() (Config, error) {
 	}
 	if cfg.APIAddr == "" {
 		cfg.APIAddr = "0.0.0.0:8787"
+	}
+	if cfg.GamesModel == "" {
+		// Quiz songs and trivia need real music knowledge; smaller models
+		// invent songs and facts. Has its own Groq quota, separate from /ask.
+		cfg.GamesModel = "openai/gpt-oss-120b"
 	}
 
 	return cfg, nil

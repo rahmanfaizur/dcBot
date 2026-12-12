@@ -43,7 +43,8 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 			},
 			{
 				Name: "Games",
-				Value: "`/trivia topic:` `kpop` `questions:` `10` — trivia spree, everyone plays\n" +
+				Value: "`/songquiz genre:` `bollywood 2000s` — guess the song from a clip in voice (or `playlist:` a YouTube playlist)\n" +
+					"`/trivia topic:` `kpop` `questions:` `10` — trivia spree, everyone plays\n" +
 					"`/guess topic:` `indie` — text riddle + Hint / Reveal\n" +
 					"`/leaderboard` — all-time server scores",
 			},

@@ -14,7 +14,7 @@ import (
 	"github.com/faizur/mybot/internal/music"
 )
 
-// GameHub coordinates /trivia sprees and /guess riddles.
+// GameHub coordinates /trivia sprees, /songquiz sessions and /guess riddles.
 type GameHub struct {
 	client *ai.Client
 	svc    *music.Service
@@ -26,6 +26,11 @@ type GameHub struct {
 	triviaMu        sync.Mutex
 	triviaByID      map[string]*triviaGame
 	triviaByChannel map[string]*triviaGame
+
+	quizMu      sync.Mutex
+	quizByID    map[string]*quizSession
+	quizByGuild map[string]*quizSession
+	quizLast    map[string]quizTemplate // guild -> last game's setup, for Play again
 }
 
 type guessRound struct {
@@ -48,14 +53,18 @@ func NewGameHub(client *ai.Client, svc *music.Service, book *ScoreBook) *GameHub
 		guess:           make(map[string]guessRound),
 		triviaByID:      make(map[string]*triviaGame),
 		triviaByChannel: make(map[string]*triviaGame),
+		quizByID:        make(map[string]*quizSession),
+		quizByGuild:     make(map[string]*quizSession),
+		quizLast:        make(map[string]quizTemplate),
 	}
 }
 
-// GameCommands returns /trivia, /guess and /leaderboard.
-func GameCommands(client *ai.Client, svc *music.Service, hub *GameHub) []Command {
-	if client == nil || !client.Enabled() || hub == nil {
+// GameCommands returns /trivia, /guess, /leaderboard and (with music) /songquiz.
+func GameCommands(hub *GameHub) []Command {
+	if hub == nil || !hub.client.Enabled() {
 		return nil
 	}
+	client, svc := hub.client, hub.svc
 	cmds := []Command{
 		triviaCommand(hub),
 		LeaderboardCommand(hub.book),
@@ -75,14 +84,21 @@ func GameCommands(client *ai.Client, svc *music.Service, hub *GameHub) []Command
 			Handler: guessHandler(client, svc, hub),
 		},
 	}
+	if svc != nil {
+		cmds = append(cmds, songQuizCommand(hub))
+	}
 	return cmds
 }
 
-// HandleComponent routes game buttons. Returns false if the interaction is not
-// a game control.
+// HandleComponent routes game buttons, menus and modals. Returns false if the
+// interaction is not a game control. Modal submits are always claimed so they
+// never reach handlers that assume a message component.
 func (h *GameHub) HandleComponent(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) (handled bool, err error) {
 	if h == nil {
 		return false, nil
+	}
+	if i.Type == discordgo.InteractionModalSubmit {
+		return true, h.handleQuizModal(s, i)
 	}
 	if i.Type != discordgo.InteractionMessageComponent {
 		return false, nil
@@ -93,6 +109,8 @@ func (h *GameHub) HandleComponent(ctx context.Context, s *discordgo.Session, i *
 		return false, nil
 	case strings.HasPrefix(id, "tv:"):
 		return true, h.handleTriviaComponent(s, i, id)
+	case strings.HasPrefix(id, "sq:"):
+		return true, h.handleQuizComponent(ctx, s, i, id)
 	case strings.HasPrefix(id, "music:trivia:"):
 		return true, respondEphemeral(s, i, "That trivia question is from an older version — start a new `/trivia`.")
 	case strings.HasPrefix(id, "music:guess:hint:"):
