@@ -55,6 +55,8 @@ type Service struct {
 
 	leaveMu     sync.Mutex
 	leaveTimers map[string]*time.Timer
+
+	exclusive sync.Map // guildID -> reason; set while a voice game owns the player
 }
 
 // NewService creates a music service.

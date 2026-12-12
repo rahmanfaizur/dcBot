@@ -26,6 +26,9 @@ func DescribePlaybackError(err error) PlaybackError {
 	lower := strings.ToLower(msg)
 
 	switch {
+	case errors.Is(err, ErrGuildBusy):
+		info.Title = "Song quiz in progress"
+		info.Description = "A `/songquiz` is using the voice player right now — music can be queued again when it ends."
 	case strings.Contains(lower, "timed out waiting for linkdave"):
 		info.Title = "Voice connection failed"
 		info.Description = "Voice connection timed out — run `/leave` then `/play` again (the bot may have restarted)."

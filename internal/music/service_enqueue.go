@@ -18,6 +18,9 @@ type EnqueueResult struct {
 // Enqueue resolves input and either starts playback or appends to the queue.
 // Call EnsureVoice before this when the bot may need to join a channel.
 func (s *Service) Enqueue(ctx context.Context, guildID, query, requesterID, requesterName string) (EnqueueResult, error) {
+	if err := s.checkNotExclusive(guildID); err != nil {
+		return EnqueueResult{}, err
+	}
 	player := s.linkdave.Player(guildID)
 	s.wireGuild(guildID)
 
@@ -72,6 +75,9 @@ func (s *Service) enqueuePlaylist(ctx context.Context, guildID, query, requester
 func (s *Service) enqueueItems(ctx context.Context, guildID string, items []QueueItem) (bool, error) {
 	if len(items) == 0 {
 		return false, fmt.Errorf("nothing to enqueue")
+	}
+	if err := s.checkNotExclusive(guildID); err != nil {
+		return false, err
 	}
 
 	player := s.linkdave.Player(guildID)

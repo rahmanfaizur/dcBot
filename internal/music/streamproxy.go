@@ -27,6 +27,7 @@ type StreamProxy struct {
 
 	mu      sync.Mutex
 	sources map[string]string
+	clips   map[string][]byte
 }
 
 // NewStreamProxy starts a localhost HTTP server that transcodes yt-dlp output to MP3.
@@ -43,10 +44,12 @@ func NewStreamProxy(logger *slog.Logger, ytdlp YTDLP, ffmpegPath string) (*Strea
 		ytdlp:      ytdlp,
 		ffmpegPath: ffmpegPath,
 		sources:    make(map[string]string),
+		clips:      make(map[string][]byte),
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/stream/", proxy.handleStream)
+	mux.HandleFunc("/clip/", proxy.handleClip)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
