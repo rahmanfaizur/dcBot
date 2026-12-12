@@ -76,3 +76,20 @@ func TestDifficultyForClip(t *testing.T) {
 		}
 	}
 }
+
+func TestTitleIn(t *testing.T) {
+	cases := []struct {
+		song, listing string
+		want          bool
+	}{
+		{"Tum Hi Ho", "Tum Hi Ho - Aashiqui 2 | Full Video Song | Arijit Singh", true},
+		{"Tum Hi Ho", "Kal Ho Naa Ho - Official Audio Song | Sonu Nigam", false},
+		{"Don't Stop Me Now", "Queen - Dont Stop Me Now (Official Video)", true},
+		{"Kesariya (From \"Brahmastra\")", "Kesariya - Brahmastra | Lyrical", true},
+	}
+	for _, c := range cases {
+		if got := TitleIn(c.song, c.listing); got != c.want {
+			t.Errorf("TitleIn(%q, %q) = %v, want %v", c.song, c.listing, got, c.want)
+		}
+	}
+}

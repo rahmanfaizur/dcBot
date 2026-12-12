@@ -109,6 +109,17 @@ func matchOne(g, t string) bool {
 	return levenshtein(gc, tc) <= allowedTypos(len([]rune(tc)))
 }
 
+// TitleIn reports whether a listing title (e.g. a YouTube video title like
+// "Kesariya - Lyrical | Brahmastra | Arijit Singh") contains the song title.
+// It guards against search returning a different song than the answer.
+func TitleIn(songTitle, listing string) bool {
+	t := compact(Normalize(CleanTitle(songTitle)))
+	if t == "" {
+		return false
+	}
+	return strings.Contains(compact(Normalize(listing)), t)
+}
+
 func compact(s string) string {
 	return strings.ReplaceAll(s, " ", "")
 }
