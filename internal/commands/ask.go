@@ -13,6 +13,9 @@ import (
 )
 
 // AICommands returns slash commands powered by Groq (when configured).
+// /ask is plain Q&A; /musicask and /vibe are the music-flavored chats with play
+// buttons. They keep separate memories so the JSON song-pick style of the music
+// chats never leaks into plain answers.
 func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel, mem *ai.Memory) []Command {
 	if client == nil || !client.Enabled() {
 		return nil
@@ -20,6 +23,7 @@ func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel, mem *
 	if mem == nil {
 		mem = ai.NewMemory()
 	}
+	askMem := ai.NewMemory()
 	var store *SuggestStore
 	if panel != nil {
 		store = panel.SuggestStore()
@@ -30,12 +34,27 @@ func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel, mem *
 		{
 			Definition: &discordgo.ApplicationCommand{
 				Name:        "ask",
-				Description: "Ask FR anything — remembers your chat; music picks get play buttons.",
+				Description: "Ask anything — meanings, facts, explanations. Remembers your chat.",
+				Options: []*discordgo.ApplicationCommandOption{
+					{
+						Type:        discordgo.ApplicationCommandOptionString,
+						Name:        "question",
+						Description: "Your question — e.g. what does 'serendipity' mean?",
+						Required:    true,
+					},
+				},
+			},
+			Handler: generalAskHandler(client, askMem),
+		},
+		{
+			Definition: &discordgo.ApplicationCommand{
+				Name:        "musicask",
+				Description: "Ask FR about music — picks come with play buttons.",
 				Options: []*discordgo.ApplicationCommandOption{
 					{
 						Type:        discordgo.ApplicationCommandOptionString,
 						Name:        "prompt",
-						Description: "Your question or prompt",
+						Description: "e.g. songs like Kesariya, best 90s rock, what should I play?",
 						Required:    true,
 					},
 				},
@@ -60,12 +79,53 @@ func AICommands(client *ai.Client, svc *music.Service, panel *PlayerPanel, mem *
 		{
 			Definition: &discordgo.ApplicationCommand{
 				Name:        "forget",
-				Description: "Clear FR's memory of your /ask and /vibe chat history.",
+				Description: "Clear FR's memory of your /ask, /musicask and /vibe chats.",
 			},
-			Handler: forgetHandler(mem),
+			Handler: forgetHandler(mem, askMem),
 		},
 	}
 }
+
+func generalAskHandler(client *ai.Client, mem *ai.Memory) Handler {
+	return func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
+		question := strings.TrimSpace(optionString(i, "question"))
+		if question == "" {
+			return respondEphemeral(s, i, "Give me something to answer.")
+		}
+		uid := requesterID(i)
+		if ok, wait := client.Allow(uid); !ok {
+			return respondEphemeral(s, i, fmt.Sprintf("Easy — try again in %s.", wait))
+		}
+		if err := deferChannel(s, i); err != nil {
+			return err
+		}
+		aiCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+
+		raw, err := client.ChatMessages(aiCtx, generalAskSystem, mem.History(uid), question)
+		if err != nil {
+			slog.Warn("groq general ask failed", "error", err)
+			return editDeferredEphemeral(s, i, "AI is taking a nap — try again in a moment.")
+		}
+		answer := ai.StripThinking(raw)
+		if answer == "" {
+			return editDeferredEphemeral(s, i, "I came up empty on that one — try rephrasing.")
+		}
+		mem.Append(uid, "user", question)
+		mem.Append(uid, "assistant", answer)
+
+		embed := aiEmbed("ASK", answer)
+		embed.Title = truncateRunes(question, 250)
+		return editDeferredEmbed(s, i, embed)
+	}
+}
+
+const generalAskSystem = `You are FR, a helpful assistant in a Discord server.
+Answer the user's question directly and accurately in plain text (Discord markdown is fine).
+- For a word or phrase, give its meaning, a short example sentence, and the language/origin if it isn't English.
+- Keep answers under 200 words unless the user asks for detail.
+- If you are not sure of a fact, say so instead of guessing.
+- Do not suggest songs unless asked.`
 
 func askHandler(client *ai.Client, store *SuggestStore, mem *ai.Memory) Handler {
 	return func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
@@ -161,10 +221,12 @@ func vibeHandler(client *ai.Client, svc *music.Service, store *SuggestStore, mem
 	}
 }
 
-func forgetHandler(mem *ai.Memory) Handler {
+func forgetHandler(mems ...*ai.Memory) Handler {
 	return func(_ context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
-		mem.Clear(requesterID(i))
-		return respondEphemeral(s, i, "Forgot our chat history. Next `/ask` starts fresh.")
+		for _, mem := range mems {
+			mem.Clear(requesterID(i))
+		}
+		return respondEphemeral(s, i, "Forgot our chat history. Next `/ask` or `/musicask` starts fresh.")
 	}
 }
 

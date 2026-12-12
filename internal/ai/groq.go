@@ -42,7 +42,7 @@ func New(apiKey, model string) *Client {
 	return &Client{
 		apiKey:   apiKey,
 		model:    model,
-		http:     &http.Client{Timeout: 25 * time.Second},
+		http:     &http.Client{Timeout: 60 * time.Second},
 		lastByID: make(map[string]time.Time),
 	}
 }
@@ -78,6 +78,45 @@ func (c *Client) Chat(ctx context.Context, system, user string) (string, error) 
 
 // ChatMessages sends system + optional history + the latest user message.
 func (c *Client) ChatMessages(ctx context.Context, system string, history []ChatMessage, user string) (string, error) {
+	text, err := c.complete(ctx, system, history, user, maxTokens, 0.7)
+	if err != nil {
+		return "", err
+	}
+	return truncateDiscord(text), nil
+}
+
+// ChatJSON is for structured game payloads: a larger token budget and no
+// Discord-length truncation, which would cut a JSON document in half.
+func (c *Client) ChatJSON(ctx context.Context, system, user string, tokens int, temperature float64) (string, error) {
+	if tokens <= 0 {
+		tokens = maxTokens
+	}
+	text, err := c.complete(ctx, system, nil, user, tokens, temperature)
+	if err != nil {
+		return "", err
+	}
+	return StripThinking(text), nil
+}
+
+// StripThinking removes <think>…</think> blocks some reasoning models emit
+// inline, so JSON extraction does not trip over braces inside them.
+func StripThinking(text string) string {
+	for {
+		start := strings.Index(text, "<think>")
+		if start < 0 {
+			break
+		}
+		end := strings.Index(text[start:], "</think>")
+		if end < 0 {
+			text = text[:start]
+			break
+		}
+		text = text[:start] + text[start+end+len("</think>"):]
+	}
+	return strings.TrimSpace(text)
+}
+
+func (c *Client) complete(ctx context.Context, system string, history []ChatMessage, user string, tokens int, temperature float64) (string, error) {
 	if !c.Enabled() {
 		return "", fmt.Errorf("AI is not configured")
 	}
@@ -107,8 +146,8 @@ func (c *Client) ChatMessages(ctx context.Context, system string, history []Chat
 	body := map[string]any{
 		"model":       c.model,
 		"messages":    messages,
-		"temperature": 0.7,
-		"max_tokens":  maxTokens,
+		"temperature": temperature,
+		"max_tokens":  tokens,
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -154,7 +193,7 @@ func (c *Client) ChatMessages(ctx context.Context, system string, history []Chat
 	if text == "" {
 		return "", fmt.Errorf("empty AI response")
 	}
-	return truncateDiscord(text), nil
+	return text, nil
 }
 
 // TrackPick is a playable song suggestion from the model.
@@ -258,4 +297,16 @@ func truncateDiscord(s string) string {
 		return s
 	}
 	return string(r[:limit]) + "…"
+}
+
+// ExtractJSON returns the outermost JSON object in model text, tolerating
+// code fences, reasoning blocks and chatter before or after it.
+func ExtractJSON(raw string) (string, error) {
+	raw = StripThinking(raw)
+	start := strings.Index(raw, "{")
+	end := strings.LastIndex(raw, "}")
+	if start < 0 || end <= start {
+		return "", fmt.Errorf("no json object in AI reply")
+	}
+	return raw[start : end+1], nil
 }

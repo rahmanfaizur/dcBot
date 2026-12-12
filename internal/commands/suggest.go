@@ -111,7 +111,7 @@ func (p *PlayerPanel) handleAIPlay(ctx context.Context, s *discordgo.Session, i 
 	parts := strings.Split(customID, ":")
 	// music:aiplay:<id>:<idx>
 	if len(parts) < 4 || p.suggest == nil {
-		return respondEphemeral(s, i, "That suggestion expired. Ask again with `/ask` or `/vibe`.")
+		return respondEphemeral(s, i, "That suggestion expired. Ask again with `/musicask` or `/vibe`.")
 	}
 	packID := parts[2]
 	idx := 0
@@ -120,7 +120,7 @@ func (p *PlayerPanel) handleAIPlay(ctx context.Context, s *discordgo.Session, i 
 	}
 	pick, ok := p.suggest.Get(packID, idx)
 	if !ok {
-		return respondEphemeral(s, i, "That suggestion expired. Ask again with `/ask` or `/vibe`.")
+		return respondEphemeral(s, i, "That suggestion expired. Ask again with `/musicask` or `/vibe`.")
 	}
 
 	channelID := music.MemberVoiceChannel(s, i)

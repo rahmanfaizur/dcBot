@@ -35,7 +35,8 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 			},
 			{
 				Name: "AI",
-				Value: "`/ask prompt:` — chat with **memory** + play buttons for picks\n" +
+				Value: "`/ask question:` — ask anything: meanings, facts, explanations (with **memory**)\n" +
+					"`/musicask prompt:` — music chat + play buttons for picks\n" +
 					"`/vibe prompt:` — vibe check / recs + buttons\n" +
 					"`/forget` — clear your chat memory\n" +
 					"Join voice, then tap ▶ under a reply to play.",
