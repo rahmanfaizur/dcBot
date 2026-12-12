@@ -14,21 +14,18 @@ import (
 	"github.com/faizur/mybot/internal/music"
 )
 
-// GameHub holds in-flight trivia/guess rounds and session scores.
+// GameHub coordinates /trivia sprees and /guess riddles.
 type GameHub struct {
 	client *ai.Client
 	svc    *music.Service
+	book   *ScoreBook
 
-	mu     sync.Mutex
-	trivia map[string]triviaRound
-	guess  map[string]guessRound
-	scores map[string]map[string]int // guild -> userID -> points
-}
+	mu    sync.Mutex
+	guess map[string]guessRound
 
-type triviaRound struct {
-	Correct int
-	Expires time.Time
-	AskedBy string
+	triviaMu        sync.Mutex
+	triviaByID      map[string]*triviaGame
+	triviaByChannel map[string]*triviaGame
 }
 
 type guessRound struct {
@@ -38,38 +35,30 @@ type guessRound struct {
 	Expires time.Time
 }
 
-// NewGameHub creates a game coordinator.
-func NewGameHub(client *ai.Client, svc *music.Service) *GameHub {
+// NewGameHub creates a game coordinator. svc may be nil (no voice games) and
+// book may be nil (scores are not saved).
+func NewGameHub(client *ai.Client, svc *music.Service, book *ScoreBook) *GameHub {
+	if book == nil {
+		book = NewScoreBook(nil)
+	}
 	return &GameHub{
-		client: client,
-		svc:    svc,
-		trivia: make(map[string]triviaRound),
-		guess:  make(map[string]guessRound),
-		scores: make(map[string]map[string]int),
+		client:          client,
+		svc:             svc,
+		book:            book,
+		guess:           make(map[string]guessRound),
+		triviaByID:      make(map[string]*triviaGame),
+		triviaByChannel: make(map[string]*triviaGame),
 	}
 }
 
-// GameCommands returns /trivia and /guess when Groq is configured.
+// GameCommands returns /trivia, /guess and /leaderboard.
 func GameCommands(client *ai.Client, svc *music.Service, hub *GameHub) []Command {
 	if client == nil || !client.Enabled() || hub == nil {
 		return nil
 	}
-	return []Command{
-		{
-			Definition: &discordgo.ApplicationCommand{
-				Name:        "trivia",
-				Description: "Music trivia — multiple choice (doesn't interrupt playback).",
-				Options: []*discordgo.ApplicationCommandOption{
-					{
-						Type:        discordgo.ApplicationCommandOptionString,
-						Name:        "topic",
-						Description: "Optional topic — e.g. kpop, 90s, jazz, or leave blank for now playing",
-						Required:    false,
-					},
-				},
-			},
-			Handler: triviaHandler(client, svc, hub),
-		},
+	cmds := []Command{
+		triviaCommand(hub),
+		LeaderboardCommand(hub.book),
 		{
 			Definition: &discordgo.ApplicationCommand{
 				Name:        "guess",
@@ -86,17 +75,26 @@ func GameCommands(client *ai.Client, svc *music.Service, hub *GameHub) []Command
 			Handler: guessHandler(client, svc, hub),
 		},
 	}
+	return cmds
 }
 
-// HandleComponent routes trivia/guess buttons. Returns false if not a game control.
+// HandleComponent routes game buttons. Returns false if the interaction is not
+// a game control.
 func (h *GameHub) HandleComponent(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) (handled bool, err error) {
-	if h == nil || i.MessageComponentData().CustomID == "" {
+	if h == nil {
+		return false, nil
+	}
+	if i.Type != discordgo.InteractionMessageComponent {
 		return false, nil
 	}
 	id := i.MessageComponentData().CustomID
 	switch {
+	case id == "":
+		return false, nil
+	case strings.HasPrefix(id, "tv:"):
+		return true, h.handleTriviaComponent(s, i, id)
 	case strings.HasPrefix(id, "music:trivia:"):
-		return true, h.handleTriviaAnswer(s, i, id)
+		return true, respondEphemeral(s, i, "That trivia question is from an older version — start a new `/trivia`.")
 	case strings.HasPrefix(id, "music:guess:hint:"):
 		return true, h.handleGuessHint(s, i, id)
 	case strings.HasPrefix(id, "music:guess:reveal:"):
@@ -104,127 +102,6 @@ func (h *GameHub) HandleComponent(ctx context.Context, s *discordgo.Session, i *
 	default:
 		return false, nil
 	}
-}
-
-func triviaHandler(client *ai.Client, svc *music.Service, hub *GameHub) Handler {
-	return func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
-		if ok, wait := client.Allow(requesterID(i)); !ok {
-			return respondEphemeral(s, i, fmt.Sprintf("Easy — try again in %s.", wait))
-		}
-		if err := deferChannel(s, i); err != nil {
-			return err
-		}
-		topic := strings.TrimSpace(optionString(i, "topic"))
-		if topic == "" && svc != nil {
-			if snap := svc.Snapshot(i.GuildID); snap.Now != nil {
-				topic = "the song currently playing: " + snap.Now.Title
-				if snap.Now.Artist != "" {
-					topic += " by " + snap.Now.Artist
-				}
-			}
-		}
-		if topic == "" {
-			topic = "popular music"
-		}
-
-		system := `You write Discord music trivia. Reply ONLY with JSON (no markdown):
-{"question":"...","choices":["A","B","C","D"],"correct":0,"explain":"one short line"}
-correct is 0-3. Keep question under 200 chars. Choices short.`
-		aiCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		defer cancel()
-		raw, err := client.Chat(aiCtx, system, "Topic: "+topic)
-		if err != nil {
-			slog.Warn("trivia failed", "error", err)
-			return editDeferredEphemeral(s, i, "Trivia engine is napping — try again.")
-		}
-		q, err := parseTrivia(raw)
-		if err != nil || len(q.Choices) != 4 || q.Correct < 0 || q.Correct > 3 {
-			return editDeferredEphemeral(s, i, "Couldn't build a question — try another topic.")
-		}
-
-		roundID := randomSuggestID(4)
-		hub.mu.Lock()
-		hub.trivia[roundID] = triviaRound{
-			Correct: q.Correct,
-			Expires: time.Now().Add(5 * time.Minute),
-			AskedBy: requesterID(i),
-		}
-		hub.mu.Unlock()
-
-		labels := []string{"A", "B", "C", "D"}
-		var rows []discordgo.MessageComponent
-		var row []discordgo.MessageComponent
-		for idx, choice := range q.Choices {
-			row = append(row, discordgo.Button{
-				Label:    truncateRunes(labels[idx]+" · "+choice, 80),
-				Style:    discordgo.SecondaryButton,
-				CustomID: fmt.Sprintf("music:trivia:%s:%d", roundID, idx),
-			})
-			if len(row) == 2 || idx == 3 {
-				rows = append(rows, discordgo.ActionsRow{Components: row})
-				row = nil
-			}
-		}
-		embed := withSiteFooter(&discordgo.MessageEmbed{
-			Color:       colorFunFact,
-			Author:      &discordgo.MessageEmbedAuthor{Name: "TRIVIA"},
-			Description: "**" + q.Question + "**",
-		}, "Tap an answer · no voice interrupt")
-		return editDeferredAI(s, i, embed, rows)
-	}
-}
-
-type triviaJSON struct {
-	Question string   `json:"question"`
-	Choices  []string `json:"choices"`
-	Correct  int      `json:"correct"`
-	Explain  string   `json:"explain"`
-}
-
-func parseTrivia(raw string) (triviaJSON, error) {
-	raw = strings.TrimSpace(raw)
-	if i := strings.Index(raw, "{"); i >= 0 {
-		if j := strings.LastIndex(raw, "}"); j > i {
-			raw = raw[i : j+1]
-		}
-	}
-	var q triviaJSON
-	if err := json.Unmarshal([]byte(raw), &q); err != nil {
-		return triviaJSON{}, err
-	}
-	return q, nil
-}
-
-func (h *GameHub) handleTriviaAnswer(s *discordgo.Session, i *discordgo.InteractionCreate, customID string) error {
-	parts := strings.Split(customID, ":")
-	// music:trivia:id:idx
-	if len(parts) < 4 {
-		return respondEphemeral(s, i, "Invalid trivia button.")
-	}
-	roundID := parts[2]
-	idx := 0
-	fmt.Sscanf(parts[3], "%d", &idx)
-
-	h.mu.Lock()
-	round, ok := h.trivia[roundID]
-	if ok && time.Now().After(round.Expires) {
-		delete(h.trivia, roundID)
-		ok = false
-	}
-	h.mu.Unlock()
-	if !ok {
-		return respondEphemeral(s, i, "That round expired — start a new `/trivia`.")
-	}
-
-	uid := requesterID(i)
-	name := requesterName(i)
-	if idx == round.Correct {
-		h.addScore(i.GuildID, uid, 1)
-		score := h.getScore(i.GuildID, uid)
-		_ = respondChannelEmbed(s, i, statusEmbed("Trivia", fmt.Sprintf("**%s** got it! (+1 · total **%d**)", name, score), colorNowPlaying))
-		return nil
-	}
-	return respondEphemeral(s, i, "Not quite — try another option or start a new `/trivia`.")
 }
 
 func guessHandler(client *ai.Client, svc *music.Service, hub *GameHub) Handler {
@@ -334,19 +211,4 @@ func (h *GameHub) handleGuessReveal(s *discordgo.Session, i *discordgo.Interacti
 		line += " — " + round.Artist
 	}
 	return respondChannelEmbed(s, i, statusEmbed("Answer", line, colorFunFact))
-}
-
-func (h *GameHub) addScore(guildID, userID string, n int) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.scores[guildID] == nil {
-		h.scores[guildID] = make(map[string]int)
-	}
-	h.scores[guildID][userID] += n
-}
-
-func (h *GameHub) getScore(guildID, userID string) int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.scores[guildID][userID]
 }

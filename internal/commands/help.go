@@ -43,8 +43,9 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 			},
 			{
 				Name: "Games",
-				Value: "`/trivia topic:` `kpop` — multiple choice (no voice interrupt)\n" +
-					"`/guess topic:` `indie` — text riddle + Hint / Reveal",
+				Value: "`/trivia topic:` `kpop` `questions:` `10` — trivia spree, everyone plays\n" +
+					"`/guess topic:` `indie` — text riddle + Hint / Reveal\n" +
+					"`/leaderboard` — all-time server scores",
 			},
 			{
 				Name: "Translate",

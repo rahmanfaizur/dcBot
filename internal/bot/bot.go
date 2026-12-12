@@ -118,7 +118,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		}
 		mem := ai.NewMemory()
 		panel := commands.NewPlayerPanel(logger, b.music, aiClient)
-		gameHub := commands.NewGameHub(aiClient, b.music)
+		gameHub := commands.NewGameHub(aiClient, b.music, commands.NewScoreBook(b.store))
 		registry.SetComponentHandler(func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
 			if handled, err := gameHub.HandleComponent(ctx, s, i); handled {
 				return err
@@ -142,7 +142,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		if aiClient := ai.New(cfg.GroqAPIKey, cfg.GroqModel); aiClient != nil {
 			logger.Info("groq AI enabled")
 			mem := ai.NewMemory()
-			hub := commands.NewGameHub(aiClient, nil)
+			hub := commands.NewGameHub(aiClient, nil, commands.NewScoreBook(b.store))
 			registry.SetComponentHandler(func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
 				handled, err := hub.HandleComponent(ctx, s, i)
 				if handled {
