@@ -150,23 +150,34 @@ func (h *GameHub) runQuiz(s *discordgo.Session, q *quizSession) {
 		editChannelMessage(s, q.channelID, panel, statusEmbed("Song quiz", msg, colorError), nil)
 	}
 
+	loader := newQuizLoader(s, q)
+	defer loader.stop()
+	began := time.Now()
+
 	voiceCtx, voiceCancel := context.WithTimeout(ctx, time.Minute)
 	err := h.svc.EnsureVoice(voiceCtx, s, botUserID(s), q.guildID, q.voiceID)
 	voiceCancel()
 	if err != nil {
+		loader.stop()
 		fail("Couldn't join voice: " + music.FriendlyControlError(err))
 		return
 	}
+	voiceTook := time.Since(began)
+	loader.set(loadSongs)
 
 	songs, err := h.quizSongs(ctx, q)
 	if err != nil {
+		loader.stop()
 		slog.Warn("song quiz: picking songs failed", "error", err)
 		fail(quizSongsError(err))
 		return
 	}
+	songsTook := time.Since(began) - voiceTook
+	loader.setSongs(len(songs))
+	loader.set(loadClip)
 
 	rounds := make(chan *quizRound, 1)
-	go h.prepareRounds(ctx, q, songs, rounds, nil)
+	go h.prepareRounds(ctx, q, songs, rounds, loader.skip)
 
 	q.mu.Lock()
 	q.phase = quizPhaseRunning
@@ -178,6 +189,9 @@ func (h *GameHub) runQuiz(s *discordgo.Session, q *quizSession) {
 	for r := range rounds {
 		if first {
 			first = false
+			loader.stop()
+			slog.Info("song quiz: first round ready", "voice", voiceTook.Round(time.Millisecond),
+				"songs", songsTook.Round(time.Millisecond), "total", time.Since(began).Round(time.Millisecond))
 			intro := withSiteFooter(&discordgo.MessageEmbed{
 				Color:       colorQueued,
 				Author:      &discordgo.MessageEmbedAuthor{Name: "SONG QUIZ · LIVE"},
@@ -193,6 +207,7 @@ func (h *GameHub) runQuiz(s *discordgo.Session, q *quizSession) {
 		}
 	}
 	// Stop the clip renderer and let it exit.
+	loader.stop()
 	cancel()
 	for range rounds {
 	}
