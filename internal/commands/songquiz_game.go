@@ -166,7 +166,7 @@ func (h *GameHub) runQuiz(s *discordgo.Session, q *quizSession) {
 	}
 
 	rounds := make(chan *quizRound, 1)
-	go h.prepareRounds(ctx, q, songs, rounds)
+	go h.prepareRounds(ctx, q, songs, rounds, nil)
 
 	q.mu.Lock()
 	q.phase = quizPhaseRunning
@@ -366,9 +366,13 @@ Decoys must be real songs that are hard to tell apart from the correct one: same
 	}
 }
 
-// prepareRounds resolves and renders clips one round ahead of play, skipping
-// songs that can't be found or downloaded.
-func (h *GameHub) prepareRounds(ctx context.Context, q *quizSession, songs []quizSong, out chan<- *quizRound) {
+// quizPrepWorkers clips are prepared at once, so one song that isn't on
+// YouTube (or is slow to download) doesn't hold up the round after it.
+const quizPrepWorkers = 2
+
+// prepareRounds resolves and renders clips ahead of play, skipping songs that
+// can't be found or downloaded. onSkip is called for each skipped song.
+func (h *GameHub) prepareRounds(ctx context.Context, q *quizSession, songs []quizSong, out chan<- *quizRound, onSkip func()) {
 	defer close(out)
 	q.mu.Lock()
 	st := q.settings
@@ -378,22 +382,65 @@ func (h *GameHub) prepareRounds(ctx context.Context, q *quizSession, songs []qui
 	for _, s := range songs {
 		allTitles = append(allTitles, s.Title)
 	}
-	num := 0
-	for _, song := range songs {
-		if num >= st.Rounds || ctx.Err() != nil {
-			return
+
+	workCtx, stopWork := context.WithCancel(ctx)
+	defer stopWork()
+	todo := make(chan quizSong)
+	ready := make(chan *quizRound)
+	var wg sync.WaitGroup
+	for w := 0; w < quizPrepWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for song := range todo {
+				r, err := h.prepareRound(workCtx, q, st, song, allTitles)
+				if err != nil {
+					if workCtx.Err() == nil {
+						slog.Warn("song quiz: skipping song", "title", song.Title, "error", err)
+						if onSkip != nil {
+							onSkip()
+						}
+					}
+					continue
+				}
+				select {
+				case ready <- r:
+				case <-workCtx.Done():
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		defer close(todo)
+		for _, song := range songs {
+			select {
+			case todo <- song:
+			case <-workCtx.Done():
+				return
+			}
 		}
-		r, err := h.prepareRound(ctx, q, st, song, allTitles)
-		if err != nil {
-			slog.Warn("song quiz: skipping song", "title", song.Title, "error", err)
-			continue
+	}()
+	go func() {
+		wg.Wait()
+		close(ready)
+	}()
+
+	num := 0
+	for r := range ready {
+		if num >= st.Rounds {
+			continue // extra prepared clips are released with the session
 		}
 		num++
 		r.num = num
 		select {
 		case out <- r:
 		case <-ctx.Done():
-			return
+			stopWork()
+			continue
+		}
+		if num >= st.Rounds {
+			stopWork()
 		}
 	}
 }
