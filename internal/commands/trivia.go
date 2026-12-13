@@ -200,11 +200,18 @@ Rules:
 - Difficulty easy = widely known facts; medium = fans would know; hard = deep knowledge.`
 	user := fmt.Sprintf("Topic: %s\nDifficulty: %s\nNumber of questions: %d", topic, difficulty, count)
 	tokens := 1200 + count*250
-	raw, err := h.client.ChatJSON(ctx, system, user, tokens, 0.8)
-	if err != nil {
-		return nil, err
+	var questions []triviaQuestion
+	var err error
+	for attempt := 0; attempt < 2; attempt++ { // one retry: replies occasionally aren't valid JSON
+		var raw string
+		raw, err = h.client.ChatJSON(ctx, system, user, tokens, 0.8)
+		if err != nil {
+			return nil, err
+		}
+		if questions, err = parseTriviaBatch(raw); err == nil {
+			break
+		}
 	}
-	questions, err := parseTriviaBatch(raw)
 	if err != nil {
 		return nil, err
 	}
