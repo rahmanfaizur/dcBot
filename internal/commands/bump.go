@@ -129,7 +129,8 @@ func (b *BumpReminder) onBump(s *discordgo.Session, guildID, userID, name string
 	snapshot := *cfg
 	b.mu.Unlock()
 
-	// Tidy channel: the old reminder is stale once someone bumps.
+	// Tidy channel: the old reminder is stale once someone bumps. Bots can
+	// always delete their own messages, so no Manage Messages is needed.
 	if oldReminder != "" {
 		if err := s.ChannelMessageDelete(snapshot.ChannelID, oldReminder); err != nil {
 			b.logger.Debug("bump reminder: deleting old reminder failed", "error", err)
@@ -366,7 +367,6 @@ func bumpPermissionReport(s *discordgo.Session, guildID, channelID, roleID strin
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s View channel + send messages\n", mark(has(discordgo.PermissionViewChannel|discordgo.PermissionSendMessages)))
 	fmt.Fprintf(&b, "%s Ping the role — role must allow @mentions, or I need **Mention @everyone**\n", mark(canMention))
-	fmt.Fprintf(&b, "%s Delete old reminders — needs **Manage Messages**\n", mark(has(discordgo.PermissionManageMessages)))
 	fmt.Fprintf(&b, "%s 🔔 button gives the role — needs **Manage Roles** and my role **above** the bumper role\n", mark(has(discordgo.PermissionManageRoles) && aboveRole))
 	return b.String()
 }
