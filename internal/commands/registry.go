@@ -68,6 +68,21 @@ func (r *Registry) SetComponentHandler(handler ComponentHandler) {
 	r.componentHandler = handler
 }
 
+// PrependComponentHandler runs h before the existing component handler; h
+// returns handled=false to pass the interaction on.
+func (r *Registry) PrependComponentHandler(h func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) (bool, error)) {
+	next := r.componentHandler
+	r.componentHandler = func(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) error {
+		if handled, err := h(ctx, s, i); handled {
+			return err
+		}
+		if next == nil {
+			return respondEphemeral(s, i, "This control is not available.")
+		}
+		return next(ctx, s, i)
+	}
+}
+
 // All returns registered command definitions for Discord API registration.
 func (r *Registry) All() []*discordgo.ApplicationCommand {
 	defs := make([]*discordgo.ApplicationCommand, len(r.commands))

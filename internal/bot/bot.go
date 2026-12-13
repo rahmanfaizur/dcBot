@@ -36,6 +36,7 @@ type Bot struct {
 	media       *media.Guard
 	translate   *translate.Service
 	games       *commands.GameHub
+	bump        *commands.BumpReminder
 }
 
 // New creates a Bot from configuration and registers built-in commands.
@@ -163,6 +164,13 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 
 	if b.store != nil {
 		b.api = api.New(logger, b.store, cfg.APIAddr)
+		b.bump = commands.NewBumpReminder(logger, b.store)
+		for _, cmd := range commands.BumpCommands(b.bump) {
+			registry.Register(cmd)
+		}
+		registry.PrependComponentHandler(func(_ context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) (bool, error) {
+			return b.bump.HandleComponent(s, i)
+		})
 	}
 
 	b.media = media.NewGuard(logger, cfg.VoiceOnlyIDs, cfg.ImageOnlyIDs)
@@ -220,6 +228,10 @@ func (b *Bot) Run(ctx context.Context) error {
 			_ = b.session.Close()
 			return fmt.Errorf("connecting to linkdave: %w", err)
 		}
+	}
+
+	if b.bump != nil {
+		go b.bump.Start(b.session)
 	}
 
 	if b.api != nil {
@@ -284,6 +296,7 @@ func (b *Bot) onMessageCreate(s *discordgo.Session, m *discordgo.MessageCreate) 
 	if m == nil || m.Message == nil || m.Author == nil || m.GuildID == "" {
 		return
 	}
+	b.bump.HandleMessage(s, m) // observes DISBOARD replies; never consumes the message
 	if b.media.HandleMessage(s, m) {
 		return
 	}

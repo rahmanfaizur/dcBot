@@ -56,7 +56,8 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 			},
 			{
 				Name:  "Other",
-				Value: "`/ping` — health check\n`/help` — this message\nhttps://music.frlabs.me",
+				Value: "`/bumps` — top server bumpers · `/bumpsetup` — bump reminder setup (admins)\n" +
+					"`/ping` — health check\n`/help` — this message\nhttps://music.frlabs.me",
 			},
 		},
 	}, "Soft nights, shared voice channels")
