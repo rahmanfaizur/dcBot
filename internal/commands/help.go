@@ -55,7 +55,7 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 					"`/tl text: lang:` — translate your own text before sending",
 			},
 			{
-				Name:  "Other",
+				Name: "Other",
 				Value: "`/bumps` — top server bumpers · `/bumpsetup` — bump reminder setup (admins)\n" +
 					"`/ping` — health check\n`/help` — this message\nhttps://music.frlabs.me",
 			},

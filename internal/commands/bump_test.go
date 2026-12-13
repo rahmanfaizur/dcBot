@@ -87,3 +87,22 @@ func TestBumpScheduling(t *testing.T) {
 		t.Error("unconfigured guild should be ignored")
 	}
 }
+
+func TestBumpEventsIn(t *testing.T) {
+	user := &discordgo.User{ID: "111", Username: "testbumper"}
+	ok1 := disboardMsg("Bump done!", user)
+	ok1.ID = "m1"
+	ok1.Timestamp = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	wait := disboardMsg("Please wait another 30 minutes", user)
+	noUser := disboardMsg("Bump done!", nil)
+	chat := &discordgo.Message{Author: &discordgo.User{ID: "222"}, Content: "bump done lol"}
+
+	evs := bumpEventsIn("g", []*discordgo.Message{ok1, wait, noUser, chat})
+	if len(evs) != 1 {
+		t.Fatalf("got %d events, want 1 (only the real, attributed bump)", len(evs))
+	}
+	ev := evs[0]
+	if ev.UserID != "111" || ev.MsgID != "m1" || !ev.At.Equal(ok1.Timestamp) || ev.GuildID != "g" {
+		t.Errorf("event = %+v", ev)
+	}
+}

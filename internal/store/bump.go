@@ -25,7 +25,9 @@ type BumpConfig struct {
 	NextAt        time.Time `bson:"next_at,omitempty"`
 	Reminded      bool      `bson:"reminded"`
 	ReminderMsgID string    `bson:"reminder_msg_id,omitempty"`
-	UpdatedAt     time.Time `bson:"updated_at"`
+	// HistoryImported is set once past bumps in the channel were counted.
+	HistoryImported bool      `bson:"history_imported"`
+	UpdatedAt       time.Time `bson:"updated_at"`
 }
 
 // BumpEvent is one successful bump, for the /bumps leaderboard.

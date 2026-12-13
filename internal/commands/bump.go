@@ -73,6 +73,7 @@ func (b *BumpReminder) Start(s *discordgo.Session) {
 		b.mu.Unlock()
 		b.backfill(s, c.GuildID)
 		b.schedule(c.GuildID)
+		b.importHistory(s, c.GuildID)
 	}
 	if len(cfgs) > 0 {
 		b.logger.Info("bump reminder enabled", "guilds", len(cfgs))
@@ -175,6 +176,73 @@ func (b *BumpReminder) backfill(s *discordgo.Session, guildID string) {
 			return
 		}
 	}
+}
+
+// historyPageLimit caps the one-time import (200 × 100 = 20k messages).
+const historyPageLimit = 200
+
+// bumpEventsIn returns a bump record for every successful DISBOARD bump in
+// msgs whose bumper is known.
+func bumpEventsIn(guildID string, msgs []*discordgo.Message) []store.BumpEvent {
+	var out []store.BumpEvent
+	for _, m := range msgs {
+		uid, name, ok := bumpDone(m)
+		if !ok || uid == "" {
+			continue
+		}
+		out = append(out, store.BumpEvent{GuildID: guildID, UserID: uid, Name: name, At: m.Timestamp, MsgID: m.ID})
+	}
+	return out
+}
+
+// importHistory counts past bumps in the bump channel once, so /bumps
+// includes bumps from before the bot was watching. It only reads messages;
+// each bump is keyed by DISBOARD's message ID, so nothing is counted twice.
+func (b *BumpReminder) importHistory(s *discordgo.Session, guildID string) {
+	b.mu.Lock()
+	cfg := b.cfgs[guildID]
+	if cfg == nil || cfg.HistoryImported || cfg.ChannelID == "" {
+		b.mu.Unlock()
+		return
+	}
+	channelID := cfg.ChannelID
+	b.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	before, found := "", 0
+	for page := 0; page < historyPageLimit; page++ {
+		msgs, err := s.ChannelMessages(channelID, 100, before, "", "")
+		if err != nil {
+			b.logger.Warn("bump history import: reading failed; will retry next start", "error", err)
+			return
+		}
+		for _, ev := range bumpEventsIn(guildID, msgs) {
+			if err := b.st.AddBumpEvent(ctx, ev); err != nil {
+				b.logger.Warn("bump history import: saving failed; will retry next start", "error", err)
+				return
+			}
+			found++
+		}
+		if len(msgs) < 100 {
+			break
+		}
+		before = msgs[len(msgs)-1].ID // oldest on this page
+	}
+
+	b.mu.Lock()
+	cfg = b.cfgs[guildID]
+	if cfg == nil || cfg.ChannelID != channelID {
+		b.mu.Unlock()
+		return
+	}
+	cfg.HistoryImported = true
+	snapshot := *cfg
+	b.mu.Unlock()
+	if err := b.st.SaveBumpConfig(ctx, snapshot); err != nil {
+		b.logger.Warn("bump history import: saving state failed", "error", err)
+	}
+	b.logger.Info("bump history imported", "guild_id", guildID, "bumps", found)
 }
 
 func (b *BumpReminder) schedule(guildID string) {
@@ -321,6 +389,7 @@ func (b *BumpReminder) setupHandler(_ context.Context, s *discordgo.Session, i *
 	}
 	b.backfill(s, i.GuildID)
 	b.schedule(i.GuildID)
+	go b.importHistory(s, i.GuildID)
 
 	b.mu.Lock()
 	snapshot = *b.cfgs[i.GuildID]
