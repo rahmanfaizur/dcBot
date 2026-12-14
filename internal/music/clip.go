@@ -16,7 +16,7 @@ import (
 var (
 	ErrGuildBusy    = errors.New("a song quiz is using the voice player")
 	ErrMusicPlaying = errors.New("music is playing in this server")
-	ErrSpotifyList  = errors.New("spotify playlists can't be read — use a YouTube playlist link")
+	ErrSpotifyList  = errors.New("that Spotify link isn't a playlist or album")
 )
 
 const (
@@ -208,6 +208,9 @@ func (s *Service) SearchTracks(ctx context.Context, query string, limit int) ([]
 
 // PlaylistEntries lists a playlist's tracks without resolving streams.
 func (s *Service) PlaylistEntries(ctx context.Context, playlistURL string, limit int) ([]PlaylistEntry, error) {
+	if IsSpotifyList(playlistURL) {
+		return spotifyEntries(ctx, s.resolver.httpClient, playlistURL, limit)
+	}
 	if spotifyHostPattern.MatchString(strings.TrimSpace(playlistURL)) {
 		return nil, ErrSpotifyList
 	}

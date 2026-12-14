@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -224,8 +225,10 @@ func (h *GameHub) runQuiz(s *discordgo.Session, q *quizSession) {
 
 func quizSongsError(err error) string {
 	switch {
+	case errors.Is(err, music.ErrSpotifyUnreadable):
+		return "Couldn't read that Spotify playlist — make sure it's public and has songs."
 	case err == music.ErrSpotifyList:
-		return "Spotify playlists can't be read — use a YouTube playlist link."
+		return "That Spotify link isn't a playlist or album."
 	case strings.Contains(err.Error(), "playlist"):
 		return "Couldn't read that playlist — make sure it's public (or unlisted) and has songs."
 	default:
@@ -254,7 +257,12 @@ func (h *GameHub) quizSongs(ctx context.Context, q *quizSession) ([]quizSong, er
 			if len(songs) >= want {
 				break
 			}
-			songs = append(songs, quizSong{Title: quiz.CleanTitle(e.Title), Artist: e.Artist, VideoID: e.ID, DurationSec: e.DurationSec})
+			song := quizSong{Title: quiz.CleanTitle(e.Title), Artist: e.Artist, VideoID: e.ID, DurationSec: e.DurationSec}
+			if song.VideoID == "" {
+				// Spotify songs are found on YouTube by name, like AI picks.
+				song.Query = strings.TrimSpace(song.Title + " " + song.Artist + " audio")
+			}
+			songs = append(songs, song)
 		}
 		if !st.Typed {
 			h.addPlaylistDecoys(ctx, songs)

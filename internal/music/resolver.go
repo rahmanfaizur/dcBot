@@ -201,6 +201,10 @@ func (r *Resolver) ResolvePlaylist(ctx context.Context, input string, limit int)
 		return nil, fmt.Errorf("music stream proxy is not configured")
 	}
 
+	if IsSpotifyList(input) {
+		return r.resolveSpotifyList(ctx, input, limit)
+	}
+
 	entries, err := r.ytdlp.ListPlaylistEntries(ctx, input, limit)
 	if err != nil {
 		return nil, err
@@ -218,6 +222,30 @@ func (r *Resolver) ResolvePlaylist(ctx context.Context, input string, limit int)
 			PageURL:     pageURL,
 			DurationSec: entry.DurationSec,
 			StreamURL:   r.proxy.RegisterSource(streamTargetForPlayback(pageURL, pageURL)),
+		})
+	}
+	return tracks, nil
+}
+
+// resolveSpotifyList queues a Spotify playlist or album; each song streams
+// from a YouTube search, like single Spotify track links do.
+func (r *Resolver) resolveSpotifyList(ctx context.Context, input string, limit int) ([]ResolvedTrack, error) {
+	entries, err := spotifyEntries(ctx, r.httpClient, input, limit)
+	if err != nil {
+		return nil, err
+	}
+	tracks := make([]ResolvedTrack, 0, len(entries))
+	for _, e := range entries {
+		page := e.PageURL
+		if page == "" {
+			page = input
+		}
+		tracks = append(tracks, ResolvedTrack{
+			Title:       e.Title,
+			Artist:      e.Artist,
+			PageURL:     page,
+			DurationSec: e.DurationSec,
+			StreamURL:   r.proxy.RegisterSource(spotifySearchTarget(e)),
 		})
 	}
 	return tracks, nil

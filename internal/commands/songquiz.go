@@ -109,7 +109,7 @@ func songQuizCommand(hub *GameHub) Command {
 				{
 					Type:        discordgo.ApplicationCommandOptionString,
 					Name:        "playlist",
-					Description: "Or a YouTube playlist link to quiz from",
+					Description: "Or a YouTube or Spotify playlist/album link to quiz from",
 				},
 			},
 		},
@@ -137,11 +137,12 @@ func (h *GameHub) openQuizSetup(s *discordgo.Session, i *discordgo.InteractionCr
 	}
 	if tmpl.playlist != "" {
 		lower := strings.ToLower(tmpl.playlist)
-		if strings.Contains(lower, "spotify.com") {
-			return respondEphemeral(s, i, "Spotify playlists can't be read — paste a **YouTube** playlist link instead.")
-		}
-		if !strings.Contains(lower, "list=") {
-			return respondEphemeral(s, i, "That doesn't look like a YouTube playlist link (it needs `list=` in it).")
+		switch {
+		case music.IsSpotifyList(tmpl.playlist):
+		case strings.Contains(lower, "spotify.com"):
+			return respondEphemeral(s, i, "That Spotify link isn't a playlist or album — paste a playlist or album link.")
+		case !strings.Contains(lower, "list="):
+			return respondEphemeral(s, i, "That doesn't look like a YouTube or Spotify playlist link.")
 		}
 	}
 	if tmpl.genre == "" && tmpl.playlist == "" {
