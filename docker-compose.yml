@@ -90,19 +90,17 @@ services:
 
   # Public FR Music site — https://music.frlabs.me
   # DNS: A record music.frlabs.me → VM public IP (Static recommended)
-  # Azure NSG must allow inbound 80 and 443.
-  #   docker compose --profile web up -d
+  # Azure NSG must allow inbound 80 and 443 (never 8787).
+  #   docker compose --profile web up -d web
+  # Host network so Caddy reaches the bot API on 127.0.0.1:8787; the API itself
+  # can then listen on localhost only (API_ADDR=127.0.0.1:8787).
   web:
     profiles: ["web"]
     image: caddy:2-alpine
     container_name: frmusic-web
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    network_mode: host
+    mem_limit: 96m
     volumes:
       - ./web/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./web:/srv:ro
