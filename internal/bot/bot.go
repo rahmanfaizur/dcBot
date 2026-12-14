@@ -37,6 +37,7 @@ type Bot struct {
 	translate   *translate.Service
 	games       *commands.GameHub
 	bump        *commands.BumpReminder
+	confess     *commands.Confessions
 }
 
 // New creates a Bot from configuration and registers built-in commands.
@@ -171,6 +172,14 @@ func New(cfg config.Config, logger *slog.Logger) (*Bot, error) {
 		registry.PrependComponentHandler(func(_ context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) (bool, error) {
 			return b.bump.HandleComponent(s, i)
 		})
+
+		b.confess = commands.NewConfessions(logger, b.store, ai.New(cfg.GroqAPIKey, cfg.GamesModel))
+		for _, cmd := range commands.ConfessCommands(b.confess) {
+			registry.Register(cmd)
+		}
+		registry.PrependComponentHandler(func(_ context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) (bool, error) {
+			return b.confess.HandleComponent(s, i)
+		})
 	}
 
 	b.media = media.NewGuard(logger, cfg.VoiceOnlyIDs, cfg.ImageOnlyIDs)
@@ -232,6 +241,9 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	if b.bump != nil {
 		go b.bump.Start(b.session)
+	}
+	if b.confess != nil {
+		go b.confess.Start()
 	}
 
 	if b.api != nil {

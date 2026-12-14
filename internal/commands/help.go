@@ -55,6 +55,11 @@ func handleHelp(_ context.Context, s *discordgo.Session, i *discordgo.Interactio
 					"`/tl text: lang:` — translate your own text before sending",
 			},
 			{
+				Name: "Confessions",
+				Value: "`/confess` — send an anonymous confession · 💬 reply anonymously in its thread\n" +
+					"`/confessmod` — reveal (logged), block, unblock (mods) · `/confessionsetup` (admins)",
+			},
+			{
 				Name: "Other",
 				Value: "`/bumps` — top server bumpers · `/bumpsetup` — bump reminder setup (admins)\n" +
 					"`/ping` — health check\n`/help` — this message\nhttps://music.frlabs.me",
